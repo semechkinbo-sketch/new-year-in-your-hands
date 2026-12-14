@@ -375,6 +375,15 @@ const bulbTex = (() => {
   const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; return tx;
 })();
 const baubleGeo = new THREE.SphereGeometry(1, 12, 10);
+const FLAG_COLS = [0xd62828, 0xf0b429, 0x2f8f57, 0xf7f1e2, 0x3d7ea6].map(h => new THREE.Color(h));
+const flagGeo = (() => {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0, -1, 0], 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 0.5, 0], 2));
+  return geo;
+})();
+const _vT = new THREE.Vector3(), _vN = new THREE.Vector3(), _vB = new THREE.Vector3();
 const starShape = (() => {
   const sh = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
@@ -411,12 +420,12 @@ function makePine(scale, x, z, tiers) {
   const topSnow = new THREE.Mesh(new THREE.SphereGeometry(0.022 * scale, 8, 8), snowMat);
   topSnow.position.y = y + 0.015;
   g.add(topSnow);
-  /* baubles hanging on the branches */
-  const ornMat = new THREE.MeshStandardMaterial({ roughness: 0.22, metalness: 0.2, emissive: 0xffc78c, emissiveIntensity: 0.05 });
-  const nOrn = Math.round(11 + 8 * scale);
+  /* big baubles: several colours and sizes, hung on the branches */
+  const ornMat = new THREE.MeshStandardMaterial({ roughness: 0.2, metalness: 0.25, emissive: 0xffc78c, emissiveIntensity: 0.05 });
+  const nOrn = Math.round(14 + 10 * scale);
   const baubles = new THREE.InstancedMesh(baubleGeo, ornMat, nOrn);
   for (let i = 0; i < nOrn; i++) {
-    const py = trange(0.19, 0.44) * scale;
+    const py = trange(0.17, 0.46) * scale;
     const tier = Math.min(tiers - 1, Math.max(0, Math.floor((py / scale - 0.14) / (0.17 * 0.62))));
     const baseY = (0.14 + tier * 0.17 * 0.62) * scale;
     const tierR = (0.20 - tier * 0.038) * scale;
@@ -426,9 +435,9 @@ function makePine(scale, x, z, tiers) {
     const slope = tierR * Math.cos(Math.PI / 12) / (0.17 * scale);
     const norm = Math.hypot(1, slope);
     const nr = 1 / norm, ny = slope / norm;
-    const sz = trange(0.015, 0.022) * scale;
-    const rr = radial + nr * sz * 0.8;
-    _vP.set(Math.sin(faceA) * rr, py + ny * sz * 0.8, Math.cos(faceA) * rr);
+    const sz = trange(0.016, 0.030) * scale;
+    const rr = radial + nr * sz * 0.75;
+    _vP.set(Math.sin(faceA) * rr, py + ny * sz * 0.75, Math.cos(faceA) * rr);
     _m4.compose(_vP, _idQ, _vS.set(sz, sz, sz));
     baubles.setMatrixAt(i, _m4);
     baubles.setColorAt(i, TREE_ORNS[Math.floor(trnd() * TREE_ORNS.length)]);
@@ -437,6 +446,67 @@ function makePine(scale, x, z, tiers) {
   if (baubles.instanceColor) baubles.instanceColor.needsUpdate = true;
   baubles.frustumCulled = false;
   g.add(baubles);
+
+  /* bunting: a little flag between every pair of branches on each tier */
+  const nFlagPer = 9 + Math.round(3 * scale);
+  const flags = new THREE.InstancedMesh(flagGeo, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.75 }), nFlagPer * tiers);
+  let fi = 0;
+  for (let t = 0; t < tiers; t++) {
+    const baseY = (0.14 + t * 0.17 * 0.62) * scale;
+    const tierR = (0.20 - t * 0.038) * scale;
+    for (let k = 0; k < nFlagPer; k++) {
+      const a = (k / nFlagPer) * Math.PI * 2 + t * 0.33;
+      const rr = tierR * 1.03 * Math.cos(Math.PI / 12);
+      const fw = trange(0.026, 0.034) * scale, fh = trange(0.030, 0.042) * scale;
+      _vP.set(Math.cos(a) * rr, baseY + 0.008 * scale, Math.sin(a) * rr);
+      _vT.set(-Math.sin(a), 0, Math.cos(a));      // tangent -> local X
+      _vN.set(Math.cos(a), 0, Math.sin(a));       // outward -> local Z
+      _vB.set(0, 1, 0);                            // up -> local Y
+      _m4.makeBasis(_vT, _vB, _vN);
+      _m4.scale(_vS.set(fw, fh, 1));
+      _m4.setPosition(_vP);
+      flags.setMatrixAt(fi, _m4);
+      flags.setColorAt(fi, FLAG_COLS[Math.floor(trnd() * FLAG_COLS.length)]);
+      fi++;
+    }
+  }
+  flags.instanceMatrix.needsUpdate = true;
+  if (flags.instanceColor) flags.instanceColor.needsUpdate = true;
+  flags.frustumCulled = false;
+  g.add(flags);
+
+  /* a strand of pearls winding up the fir */
+  const nBead = Math.round(28 + 16 * scale);
+  const beadMat = new THREE.MeshStandardMaterial({ color: 0xf6ecd2, roughness: 0.22, metalness: 0.45 });
+  const beads = new THREE.InstancedMesh(baubleGeo, beadMat, nBead);
+  const beadTop = (0.14 + tiers * 0.17 * 0.62) * scale - 0.02 * scale;
+  for (let i = 0; i < nBead; i++) {
+    const u = i / (nBead - 1);
+    const yy = 0.17 * scale + u * (beadTop - 0.17 * scale);
+    const ang = u * Math.PI * 2 * 3.1 + 0.7;
+    const tier = Math.min(tiers - 1, Math.max(0, Math.floor((yy / scale - 0.14) / (0.17 * 0.62))));
+    const baseY = (0.14 + tier * 0.17 * 0.62) * scale;
+    const tierR = (0.20 - tier * 0.038) * scale;
+    const rad = Math.max(0.012, tierR * (1 - (yy - baseY) / (0.17 * scale))) * Math.cos(Math.PI / 12) * 1.02;
+    const bs = trange(0.006, 0.0085) * scale;
+    _vP.set(Math.cos(ang) * rad, yy, Math.sin(ang) * rad);
+    _m4.compose(_vP, _idQ, _vS.set(bs, bs, bs));
+    beads.setMatrixAt(i, _m4);
+  }
+  beads.instanceMatrix.needsUpdate = true;
+  beads.frustumCulled = false;
+  g.add(beads);
+
+  /* a red bow just under the star */
+  const bowMat = new THREE.MeshStandardMaterial({ color: 0xc01a1a, roughness: 0.35, metalness: 0.1, emissive: 0x3a0505, emissiveIntensity: 0.4 });
+  const bow = new THREE.Group();
+  const lobe = new THREE.SphereGeometry(1, 10, 8);
+  const bowL = new THREE.Mesh(lobe, bowMat); bowL.scale.set(0.020 * scale, 0.012 * scale, 0.008 * scale); bowL.position.x = -0.018 * scale;
+  const bowR = new THREE.Mesh(lobe, bowMat); bowR.scale.set(0.020 * scale, 0.012 * scale, 0.008 * scale); bowR.position.x = 0.018 * scale;
+  const knot = new THREE.Mesh(lobe, bowMat); knot.scale.setScalar(0.008 * scale);
+  bow.add(bowL, bowR, knot);
+  bow.position.set(0, (0.14 + (tiers - 1) * 0.17 * 0.62) * scale + 0.05 * scale, 0.03 * scale);
+  g.add(bow);
 
   /* warm garland: a ring of lights along every tier */
   const bulbPos = [], bulbCol = [];
